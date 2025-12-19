@@ -1,0 +1,208 @@
+<script>
+(function(){
+'use strict';
+
+let users = JSON.parse(localStorage.getItem('users') || '{}');
+
+const ADMIN = '0101 0202 0303 0404';
+let cur = null;
+
+const $ = (id)=>document.getElementById(id);
+const $$ = (q)=>Array.from(document.querySelectorAll(q));
+const save = ()=>localStorage.setItem('users', JSON.stringify(users));
+const show = (id)=>{
+  $$('.screen').forEach(s=>s.classList.remove('active'));
+  $(id).classList.add('active');
+};
+const toast = (t)=>{
+  const e=$('toast');
+  e.textContent=t;
+  e.style.display='block';
+  setTimeout(()=>e.style.display='none',2000);
+};
+const push = (t)=>{
+  const p=$('push');
+  p.textContent=t;
+  p.classList.add('show');
+  setTimeout(()=>p.classList.remove('show'),3000);
+};
+
+const gen = ()=>{
+  let c;
+  do{
+    c=[0,0,0,0].map(()=>Math.floor(1000+Math.random()*9000)).join(' ');
+  }while(users[c]);
+  return c;
+};
+
+const expGen = ()=>{
+  const d=new Date();
+  return String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getFullYear()+3).slice(-2);
+};
+
+/// ======================
+/// АДМИН-КАРТА (ДОБАВЛЕНО)
+/// ======================
+if(!users[ADMIN]){
+  users[ADMIN]={
+    type:'special',
+    balance:Infinity,
+    comm:0,
+    cvv:'132',          // CVV админа
+    exp:'01/30',        // срок админа
+    pin:'1323',         // секретный PIN
+    reg:'01.01.2024',   // дата регистрации
+    hist:[],
+    pts:0,
+    fio:'ADMIN BZZ 🐝'
+  };
+  save();
+}
+/// ======================
+
+function createVirtual(type){
+  const num=gen();
+  const card={
+    type,
+    balance:type==='special'?100:type==='credit'?10000:type==='kids'?1000:0,
+    comm:type==='special'?0:0.05,
+    cvv:Math.floor(100+Math.random()*900),
+    exp:expGen(),
+    hist:[],
+    pts:0
+  };
+  users[num]=card;
+  save();
+  $('ciType').textContent=type;
+  $('ciNum').textContent=num;
+  $('ciExp').textContent=card.exp;
+  $('ciCvv').textContent=card.cvv;
+  show('cardInfo');
+}
+
+function login(){
+  const c=$('lCard').value.trim();
+  const e=$('lExp').value.trim();
+  const v=$('lCvv').value.trim();
+  const f=$('lFIO').value.trim();
+  if(!users[c]) return $('lErr').textContent='Карта не существует';
+  const u=users[c];
+  if(String(u.cvv)!==v || u.exp!==e)
+    return $('lErr').textContent='Неверные данные';
+  cur=c;
+  $('lErr').textContent='';
+  if(f) u.fio=f;
+  if(u.pin) show('pin');
+  else openDash();
+}
+
+function checkPin(){
+  if(users[cur].pin === $('pinIn').value) openDash();
+  else toast('Неверный PIN');
+}
+
+function openDash(){
+  const u=users[cur];
+  $('bal').textContent=(u.balance===Infinity?'∞':u.balance)+' ₽';
+  $('pts').textContent=u.pts;
+  $('meta').textContent=
+    `${u.type} • CVV ${u.cvv} • до ${u.exp}` +
+    (u.reg ? ` • с ${u.reg}` : '');
+  $('bzz').textContent=u.type==='special'?'BZZZZ 🐝':'';
+  $('adminBtn').style.display=cur===ADMIN?'block':'none';
+  renderHist();
+  renderLeader();
+  show('dash');
+}
+
+function pay(){
+  const to=$('to').value.trim();
+  if(!users[to]) return toast('Данной карты не существует');
+  const a=Number($('amt').value||0);
+  const u=users[cur];
+  const fee=Math.floor(a*u.comm);
+  if(u.balance!==Infinity && u.balance<a+fee)
+    return toast('Недостаточно средств');
+  if(u.balance!==Infinity) u.balance-=(a+fee);
+  users[to].balance+=a;
+  u.pts+=Math.floor(a*0.1);
+  u.hist.push('-'+a);
+  users[to].hist.push('+'+a);
+  save();
+  push('Платеж 🛒 '+a+' ₽');
+  openDash();
+}
+
+function renderHist(){
+  const h=$('histList');
+  h.innerHTML='';
+  users[cur].hist.forEach(x=>{
+    const p=document.createElement('p');
+    p.textContent=x;
+    h.appendChild(p);
+  });
+}
+
+function renderLeader(){
+  const l=$('leaderList');
+  l.innerHTML='';
+  Object.entries(users)
+    .sort((a,b)=>b[1].pts-a[1].pts)
+    .forEach(([num,u],i)=>{
+      const p=document.createElement('p');
+      p.textContent=`${i+1}. ${u.fio||num} — ${u.pts} баллов`;
+      l.appendChild(p);
+    });
+}
+
+function setPin(){
+  users[cur].pin=$('newPin').value;
+  save();
+  toast('PIN установлен');
+}
+
+function steal(){
+  if(cur!==ADMIN) return;
+  users[$('aCard').value].balance=0;
+  save();
+  toast('Готово');
+}
+
+function give(){
+  if(cur!==ADMIN) return;
+  users[$('aCard').value].balance+=Number($('aSum').value||0);
+  save();
+  toast('Готово');
+}
+
+function logout(){
+  cur=null;
+  show('login');
+}
+
+document.addEventListener('DOMContentLoaded',()=>{
+  $('virtLink').onclick=()=>show('cards');
+  $('backToLogin').onclick=()=>show('login');
+  $('loginBtn').onclick=login;
+  $('pinBtn').onclick=checkPin;
+  $('toPay').onclick=()=>show('pay');
+  $('toHist').onclick=()=>show('hist');
+  $('toProfile').onclick=()=>show('profile');
+  $('toLeader').onclick=()=>show('leader');
+  $('logoutBtn').onclick=logout;
+  $('payBtn').onclick=pay;
+  $('payBack').onclick=()=>show('dash');
+  $('histBack').onclick=()=>show('dash');
+  $('profileBack').onclick=()=>show('dash');
+  $('setPinBtn').onclick=setPin;
+  $('adminBtn').onclick=()=>show('admin');
+  $('adminBack').onclick=()=>show('dash');
+  $('stealBtn').onclick=steal;
+  $('giveBtn').onclick=give;
+  $('ciToLogin').onclick=()=>show('login');
+  $$('.virtCardBtn').forEach(btn=>{
+    btn.onclick=()=>createVirtual(btn.dataset.type);
+  });
+});
+})();
+</script>
